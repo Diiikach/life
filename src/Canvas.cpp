@@ -1,6 +1,8 @@
 #include "Canvas.h"
 #include <SDL2/SDL_ttf.h>
 #include <iostream>
+#include <thread>
+#include <chrono>
 #include "Logger.h"
 #include "Field.h"
 #include "Params.h"
@@ -67,7 +69,7 @@ void Canvas::run() {
         handleEvents();
         update();
         render();
-        SDL_Delay(64); // ~60 FPS
+        SDL_Delay(600); // ~60 FPS
     }
 }
 
@@ -94,6 +96,7 @@ void Canvas::handleEvents() {
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     std::cout << "Left click!" << std::endl;
                     debugLog << "Left click!\n";
+                    toogleQueue.push({event.button.x, event.button.y});
                     // Add your left-click logic here
                 } else if (event.button.button == SDL_BUTTON_RIGHT) {
                     std::cout << "Right click!" << std::endl;
@@ -120,15 +123,14 @@ void Canvas::handleEvents() {
 
 void Canvas::update() {
     debugLog << "Update called. Pause state: " << (pause ? "true" : "false") << "\n";
-
-    if (pause) {
-        // Text  in render()
-        return; // IMPORTANT: Stop updating/drawing game elements when paused
-    }
-    
     // Normal game update logic (when not paused)
     clear(0x00000000);
-    Field field(this);
+    static Field field(this);
+    while (!toogleQueue.empty()) {
+        field.toogleRect(toogleQueue.front().first, toogleQueue.front().second);
+        toogleQueue.pop();
+    }
+    if (!pause) field.game();
     field.draw();
 }
 

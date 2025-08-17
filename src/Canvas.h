@@ -2,6 +2,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <vector>
+#include <queue>
 #include <cstdint>
 #include <string>
 #include "Logger.h"
@@ -17,6 +18,7 @@ private:
     int width;
     int height;
     std::vector<uint32_t> pixels;
+    std::queue<std::pair<int, int>> toogleQueue;
     
     bool running;
     bool pause;

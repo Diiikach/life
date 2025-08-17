@@ -10,7 +10,7 @@ Unit::Unit(const int x, const int y, const uint32_t colorR, const uint32_t color
     this->colorR = colorR;
     this->colorG = colorG;
     this->colorB = colorB;
-    this->alive = false;
+    this->alive = DEAD;
     this->canvas = canvas;
 }
 
@@ -31,8 +31,8 @@ bool Unit::intersectsCanvasRight() const {
     return false;
 }
 
-bool Unit::isAlive() {
-    return this->alive;
+bool Unit::isAlive() const {
+    return this->alive == LIVE || this->alive == DEAD_LIVE || this->alive == LIVE_LIVE;
 }
 
 void Unit::draw() const {
@@ -44,9 +44,33 @@ void Unit::draw() const {
 }
 
 void Unit::revive() {
-    this->alive = true;
+    if (this->alive == DEAD) {
+        this->alive = DEAD_LIVE;
+    } else {
+        this->alive = LIVE_LIVE;
+    }
 }
 
 void Unit::kill() {
-    this->alive = false;
+    if (this->alive == LIVE) {
+        this->alive = LIVE_DEAD;
+    } else {
+        this->alive = DEAD_DEAD;
+    }
+}
+
+void Unit::claim() {
+    if (this->alive == LIVE_DEAD || this->alive == DEAD_DEAD || this->alive == DEAD) {
+        this->alive = DEAD;
+    } else {
+        this->alive = LIVE;
+    }
+}
+
+bool Unit::isOldLife() {
+    return this->alive == LIVE || this->alive == LIVE_DEAD || this->alive == LIVE_LIVE;
+}
+
+bool Unit::isOldDeath() {
+    return this->alive == DEAD || this->alive == DEAD_DEAD || this->alive == DEAD_LIVE;
 }

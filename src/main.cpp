@@ -4,7 +4,7 @@
 
 int main(int argc, char* argv[]) {
     Canvas canvas(800, 600, "Pixel Canvas Demo");
-    debugLog.setMode(true); // Ensure debug logging is active from the start
+    // debugLog.setMode(true); // Ensure debug logging is active from the start
     
     if (!canvas.init()) {
         std::cerr << "Failed to initialize canvas!" << std::endl;

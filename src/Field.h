@@ -12,7 +12,9 @@ class Field {
 
     public:
         Field(Canvas* canvas);
+        int game();
         void lowScale();
         void addSacle();
         void draw();
+        void toogleRect(int x, int y);
 };

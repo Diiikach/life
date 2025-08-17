@@ -8,6 +8,7 @@ A high-performance pixel-level canvas implementation using C++ and SDL2.
 ```bash
 sudo apt update
 sudo apt install build-essential cmake libsdl2-dev
+sudo apt install libsdl2-ttf-dev
 ```
 
 ### Arch Linux:
