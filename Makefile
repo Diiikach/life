@@ -1,6 +1,7 @@
 CXX = g++
 CXXFLAGS = -std=c++17 -Wall -Wextra -O2
 SDL2_FLAGS = $(shell sdl2-config --cflags --libs)
+SDL2_TTF_FLAGS = $(shell sdl2-config --cflags --libs) -lSDL2_ttf
 
 TARGET = PixelCanvas
 SRCDIR = src
@@ -9,7 +10,7 @@ SOURCES = src/main.cpp src/Canvas.cpp src/Unit.cpp src/Field.cpp src/Logger.cpp 
 OBJECTS = $(SOURCES:$(SRCDIR)/%.cpp=$(BUILDDIR)/%.o)
 
 $(TARGET): $(OBJECTS)
-	$(CXX) $(OBJECTS) -o $(TARGET) $(SDL2_FLAGS)
+	$(CXX) $(OBJECTS) -o $(TARGET) $(SDL2_TTF_FLAGS)
 
 $(BUILDDIR)/%.o: $(SRCDIR)/%.cpp
 	@mkdir -p $(BUILDDIR)

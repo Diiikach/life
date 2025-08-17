@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(SDL2 REQUIRED)
+find_package(SDL2_ttf REQUIRED)
+
 
 include_directories(${SDL2_INCLUDE_DIRS})
 include_directories(${CMAKE_SOURCE_DIR}/src)
@@ -21,6 +23,7 @@ set(SOURCES
 add_executable(PixelCanvas ${SOURCES})
 
 target_link_libraries(PixelCanvas ${SDL2_LIBRARIES})
+target_link_libraries(PixelCanvas ${SDL2_LIBRARIES} SDL2_ttf::SDL2_ttf)
 
 set_target_properties(PixelCanvas PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
