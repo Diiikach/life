@@ -41,7 +41,8 @@ make
 cmake ..
 
 
-# Run
+### Run
+```
 ./bin/PixelCanvas
 ```
 
