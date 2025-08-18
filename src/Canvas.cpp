@@ -112,9 +112,9 @@ void Canvas::handleEvents() {
                 std::cout << "Mouse wheel" << std::endl;
                 debugLog << "Mouse wheel scrolled.\n";
                 if (event.wheel.y > 0) {
-                    RECT_SIZE += 10;
+                    //RECT_SIZE += 10;
                 } else if (event.wheel.y < 0) {
-                    RECT_SIZE = std::max((uint32_t)10, RECT_SIZE - 10);
+                    //RECT_SIZE = std::max((uint32_t)10, RECT_SIZE - 10);
                 }
                 break;
         }

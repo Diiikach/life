@@ -3,7 +3,7 @@
 #include "Logger.h"
 
 int main(int argc, char* argv[]) {
-    Canvas canvas(800, 600, "Pixel Canvas Demo");
+    Canvas canvas(1500, 1000, "Pixel Canvas Demo");
     // debugLog.setMode(true); // Ensure debug logging is active from the start
     
     if (!canvas.init()) {
