@@ -14,7 +14,6 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 set(SOURCES
     src/main.cpp
     src/Canvas.cpp
-    src/Unit.cpp
     src/Field.cpp
     src/Logger.cpp
     src/Params.cpp
@@ -22,9 +21,13 @@ set(SOURCES
 
 add_executable(PixelCanvas ${SOURCES})
 
-target_link_libraries(PixelCanvas ${SDL2_LIBRARIES})
-target_link_libraries(PixelCanvas ${SDL2_LIBRARIES} SDL2_ttf::SDL2_ttf)
+target_include_directories(PixelCanvas PRIVATE ${SDL2_INCLUDE_DIRS} ${SDL2_TTF_INCLUDE_DIRS})
+target_link_libraries(PixelCanvas PRIVATE ${SDL2_LIBRARIES} ${SDL2_TTF_LIBRARIES})
 
+
+target_include_directories(PixelCanvas PRIVATE /opt/homebrew/include)
+target_link_directories(PixelCanvas PRIVATE /opt/homebrew/lib)
+target_link_libraries(PixelCanvas PRIVATE SDL2 SDL2_ttf)
 set_target_properties(PixelCanvas PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )

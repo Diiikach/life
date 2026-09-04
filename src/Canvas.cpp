@@ -1,16 +1,21 @@
 #include "Canvas.h"
-#include <SDL2/SDL_ttf.h>
+#include <SDL_ttf.h>
 #include <iostream>
 #include <thread>
 #include <chrono>
+#include <algorithm>
+#include <cstdlib>
+#include <cmath>
 #include "Logger.h"
 #include "Field.h"
 #include "Params.h"
 
-Canvas::Canvas(int w, int h, const char* title) 
-    : window(nullptr), renderer(nullptr), texture(nullptr), surface(nullptr),
-      width(w), height(h), running(false) {
-    pixels.resize(width * height, 0x000000FF);
+Canvas::Canvas(int w, int h, const char* title)
+        : window(nullptr), renderer(nullptr), font(nullptr), field(nullptr),
+            width(w), height(h), paintQueue(), running(false), pause(false),
+            leftMouseDown(false), rightMouseDown(false), lastStepTime(0),
+            genIntervalMs(400), generation(0), lastPopulation(0) {
+    (void)title;
 }
 
 Canvas::~Canvas() {
@@ -31,16 +36,9 @@ bool Canvas::init() {
         return false;
     }
     
-    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) {
         std::cerr << "Renderer could not be created! SDL_Error: " << SDL_GetError() << std::endl;
-        return false;
-    }
-    
-    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
-                               SDL_TEXTUREACCESS_STREAMING, width, height);
-    if (!texture) {
-        std::cerr << "Texture could not be created! SDL_Error: " << SDL_GetError() << std::endl;
         return false;
     }
 
@@ -50,7 +48,7 @@ bool Canvas::init() {
         font = nullptr; // Ensure font is null if TTF fails
     } else {
         debugLog << "TTF_Init succeeded.\n";
-        font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 24);
+        font = TTF_OpenFont("/Library/Fonts/Arial Unicode.ttf", 24);
         if (!font) {
             std::cerr << "TTF_OpenFont failed: " << TTF_GetError() << std::endl;
             debugLog << "Warning: Could not load font, text rendering disabled: " << TTF_GetError() << "\n";
@@ -59,17 +57,22 @@ bool Canvas::init() {
             debugLog << "Font loaded successfully.\n";
         }
     }
+    field = std::make_unique<Field>(this);
     pause = false;
     running = true;
+    lastStepTime = SDL_GetTicks();
     return true;
 }
 
 void Canvas::run() {
+    // Input handling and rendering always run at a responsive ~60 FPS so
+    // panning/painting feel smooth; the life simulation itself only steps
+    // once every GEN_INTERVAL_MS so generations stay visible one at a time.
     while (running) {
         handleEvents();
         update();
         render();
-        SDL_Delay(600); // ~60 FPS
+        SDL_Delay(16);
     }
 }
 
@@ -85,106 +88,112 @@ void Canvas::handleEvents() {
                     running = false;
                 } else if (event.key.keysym.sym == SDLK_p) {
                     pause = !pause; // Toggle pause state
-                    debugLog << "Pause toggled to: " << (pause ? "true" : "false") << "\n";
+                    std::cout << "Pause toggled to: " << (pause ? "true" : "false") << "\n";
+                } else if (event.key.keysym.sym == SDLK_EQUALS || event.key.keysym.sym == SDLK_KP_PLUS) {
+                    genIntervalMs = genIntervalMs > 60u ? genIntervalMs - 40u : 20u;
+                } else if (event.key.keysym.sym == SDLK_MINUS || event.key.keysym.sym == SDLK_KP_MINUS) {
+                    genIntervalMs = std::min(2000u, genIntervalMs + 40u);
+                } else if (event.key.keysym.sym >= SDLK_1 && event.key.keysym.sym <= SDLK_4) {
+                    if (pause) {
+                        int mx, my;
+                        SDL_GetMouseState(&mx, &my);
+                        field->placePattern(mx, my, event.key.keysym.sym - SDLK_1);
+                    }
                 }
                 break;
             case SDL_MOUSEBUTTONDOWN:
-                // Mouse button pressed
-                std::cout << "Mouse clicked at: " << event.button.x << ", " << event.button.y << std::endl;
-                debugLog << "Mouse clicked at: " << event.button.x << ", " << event.button.y << "\n";
-                
+                debugLog << "Mouse button down at: " << event.button.x << ", " << event.button.y << "\n";
                 if (event.button.button == SDL_BUTTON_LEFT) {
-                    std::cout << "Left click!" << std::endl;
-                    debugLog << "Left click!\n";
-                    toogleQueue.push({event.button.x, event.button.y});
-                    // Add your left-click logic here
+                    leftMouseDown = true;
+                    if (pause) {
+                        bool erase = (SDL_GetModState() & KMOD_SHIFT) != 0;
+                        paintQueue.push({event.button.x, event.button.y, erase});
+                    }
                 } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                    std::cout << "Right click!" << std::endl;
-                    debugLog << "Right click!\n";
-                    // Add your right-click logic here
+                    rightMouseDown = true;
+                }
+                break;
+            case SDL_MOUSEBUTTONUP:
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    leftMouseDown = false;
+                } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    rightMouseDown = false;
                 }
                 break;
             case SDL_MOUSEMOTION:
-                // Mouse moved (optional - can be spammy)
-                // std::cout << "Mouse at: " << event.motion.x << ", " << event.motion.y << std::endl;
-                break;
-            case SDL_MOUSEWHEEL:
-                std::cout << "Mouse wheel" << std::endl;
-                debugLog << "Mouse wheel scrolled.\n";
-                if (event.wheel.y > 0) {
-                    //RECT_SIZE += 10;
-                } else if (event.wheel.y < 0) {
-                    //RECT_SIZE = std::max((uint32_t)10, RECT_SIZE - 10);
+                if (rightMouseDown) {
+                    field->panCamera(event.motion.xrel * static_cast<int>(PAN_SPEED),
+                                      event.motion.yrel * static_cast<int>(PAN_SPEED));
+                }
+                if (pause && leftMouseDown) {
+                    // Fast drags can move the cursor further than one cell
+                    // between two motion events, so interpolate along the
+                    // segment to avoid gaps in the painted line.
+                    bool erase = (SDL_GetModState() & KMOD_SHIFT) != 0;
+                    int step = std::max(1, static_cast<int>(RECT_SIZE) / 2);
+                    int dist = std::max(std::abs(event.motion.xrel), std::abs(event.motion.yrel));
+                    int steps = std::max(1, dist / step);
+                    int startX = event.motion.x - event.motion.xrel;
+                    int startY = event.motion.y - event.motion.yrel;
+                    for (int i = 1; i <= steps; i++) {
+                        int px = startX + event.motion.xrel * i / steps;
+                        int py = startY + event.motion.yrel * i / steps;
+                        paintQueue.push({px, py, erase});
+                    }
                 }
                 break;
+            case SDL_MOUSEWHEEL: {
+                int mx, my;
+                SDL_GetMouseState(&mx, &my);
+                field->zoomAt(mx, my, event.wheel.y);
+                break;
+            }
         }
     }
 }
 
 void Canvas::update() {
     debugLog << "Update called. Pause state: " << (pause ? "true" : "false") << "\n";
-    // Normal game update logic (when not paused)
-    clear(0x00000000);
-    static Field field(this);
-    while (!toogleQueue.empty()) {
-        field.toogleRect(toogleQueue.front().first, toogleQueue.front().second);
-        toogleQueue.pop();
+    while (!paintQueue.empty()) {
+        const PaintEvent& e = paintQueue.front();
+        field->paintRect(e.x, e.y, e.erase);
+        paintQueue.pop();
     }
-    if (!pause) field.game();
-    field.draw();
+    Uint32 now = SDL_GetTicks();
+    if (!pause && now - lastStepTime >= genIntervalMs) {
+        lastPopulation = field->game();
+        generation++;
+        lastStepTime = now;
+    }
 }
 
 void Canvas::render() {
-    SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(uint32_t));
+    SDL_SetRenderDrawColor(renderer, 8, 9, 14, 255);
     SDL_RenderClear(renderer);
-    SDL_RenderCopy(renderer, texture, nullptr, nullptr);
 
-    // Draw pause text AFTER copying main texture, but BEFORE presenting
+    field->draw();
+
+    SDL_Color hudColor{200, 205, 215, 255};
+    drawText("Gen: " + std::to_string(generation), 10, 10, hudColor);
+    drawText("Pop: " + std::to_string(lastPopulation), 10, 30, hudColor);
+    drawText("Speed: " + std::to_string(genIntervalMs) + "ms/gen", 10, 50, hudColor);
+
     if (pause) {
         if (font) {
-            SDL_Color redColor = {255, 0, 0, 255}; // White, fully opaque
-            this->drawText("PAUSE", 10, 10, redColor);
-            debugLog << "Drawing PAUSE text in render().\n";
+            SDL_Color redColor = {255, 0, 0, 255};
+            this->drawText("PAUSE", 10, 75, redColor);
         } else {
-            fillRect(10, 10, 50, 20, createColor(255, 255, 255, 255));
-            debugLog << "Drawing fallback rectangle for PAUSE in render().\n";
+            SDL_Rect r{10, 75, 50, 20};
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderFillRect(renderer, &r);
         }
     }
 
     SDL_RenderPresent(renderer);
 }
 
-void Canvas::setPixel(int x, int y, uint32_t color) {
-    if (x >= 0 && x < width && y >= 0 && y < height) {
-        pixels[y * width + x] = color;
-    }
-}
-
-uint32_t Canvas::getPixel(int x, int y) const {
-    if (x >= 0 && x < width && y >= 0 && y < height) {
-        return pixels[y * width + x];
-    }
-    return 0;
-}
-
-void Canvas::clear(uint32_t color) {
-    std::fill(pixels.begin(), pixels.end(), color);
-}
-
-void Canvas::fillRect(int x, int y, int w, int h, uint32_t color) {
-    for (int py = y; py < y + h && py < height; py++) {
-        for (int px = x; px < x + w && px < width; px++) {
-            setPixel(px, py, color);
-        }
-    }
-}
-
-uint32_t Canvas::createColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    return (a << 24) | (r << 16) | (g << 8) | b;
-}
-
 void Canvas::cleanup() {
-    if (texture) SDL_DestroyTexture(texture);
+    field.reset();
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     if (font) TTF_CloseFont(font);
@@ -226,4 +235,54 @@ void Canvas::drawText(const std::string& text, int x, int y, SDL_Color color) {
     SDL_FreeSurface(surface);
     SDL_DestroyTexture(texture);
     debugLog << "Surface and texture cleaned up.\n";
+}
+
+void Canvas::renderRects(const std::vector<SDL_Rect>& rects, SDL_Color color) {
+    if (!renderer || rects.empty()) return;
+
+    // Preserve previous draw color
+    Uint8 prevR, prevG, prevB, prevA;
+    SDL_GetRenderDrawColor(renderer, &prevR, &prevG, &prevB, &prevA);
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRects(renderer, rects.data(), static_cast<int>(rects.size()));
+
+    // restore previous draw color
+    SDL_SetRenderDrawColor(renderer, prevR, prevG, prevB, prevA);
+}
+
+void Canvas::renderRectOutline(SDL_Rect rect, SDL_Color color) {
+    if (!renderer) return;
+    Uint8 prevR, prevG, prevB, prevA;
+    SDL_GetRenderDrawColor(renderer, &prevR, &prevG, &prevB, &prevA);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDrawRect(renderer, &rect);
+    SDL_SetRenderDrawColor(renderer, prevR, prevG, prevB, prevA);
+}
+
+void Canvas::renderGrid(double cellSize, double offsetX, double offsetY, SDL_Color color) {
+    if (!renderer || cellSize < 1.0) return; // too dense to be visually meaningful
+
+    Uint8 prevR, prevG, prevB, prevA;
+    SDL_GetRenderDrawColor(renderer, &prevR, &prevG, &prevB, &prevA);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+
+    // Lines sit at world cell boundaries (k * cellSize + offset); iterate by
+    // boundary index rather than stepping in screen pixels so this stays
+    // correct for fractional zoom instead of drifting.
+    int kStart = static_cast<int>(std::floor(-offsetX / cellSize));
+    for (int k = kStart; ; k++) {
+        int x = static_cast<int>(std::floor(k * cellSize + offsetX));
+        if (x >= width) break;
+        if (x >= 0) SDL_RenderDrawLine(renderer, x, 0, x, height);
+    }
+    int mStart = static_cast<int>(std::floor(-offsetY / cellSize));
+    for (int m = mStart; ; m++) {
+        int y = static_cast<int>(std::floor(m * cellSize + offsetY));
+        if (y >= height) break;
+        if (y >= 0) SDL_RenderDrawLine(renderer, 0, y, width, y);
+    }
+
+    SDL_SetRenderDrawColor(renderer, prevR, prevG, prevB, prevA);
 }

@@ -1,32 +1,45 @@
 #pragma once
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_ttf.h>
+#include <SDL.h>
+#include <SDL_ttf.h>
 #include <vector>
 #include <queue>
 #include <cstdint>
 #include <string>
+#include <memory>
 #include "Logger.h"
+
+class Field;
+
+struct PaintEvent {
+    int x;
+    int y;
+    bool erase;
+};
 
 class Canvas {
 private:
     SDL_Window* window;
     SDL_Renderer* renderer;
-    SDL_Texture* texture;
-    SDL_Surface* surface;
     TTF_Font* font;
-    
+    std::unique_ptr<Field> field;
+
     int width;
     int height;
-    std::vector<uint32_t> pixels;
-    std::queue<std::pair<int, int>> toogleQueue;
-    
+    std::queue<PaintEvent> paintQueue;
+
     bool running;
     bool pause;
+    bool leftMouseDown;
+    bool rightMouseDown;
+    Uint32 lastStepTime;
+    Uint32 genIntervalMs;
+    int generation;
+    int lastPopulation;
 
 public:
     Canvas(int w, int h, const char* title = "Pixel Canvas");
     ~Canvas();
-    
+
     // Core functionality
     bool init();
     void run();
@@ -34,16 +47,15 @@ public:
     void update();
     void render();
     void cleanup();
-    
-    // Pixel manipulation
-    void setPixel(int x, int y, uint32_t color);
-    uint32_t getPixel(int x, int y) const;
-    void clear(uint32_t color = 0x000000FF);
-    void fillRect(int x, int y, int w, int h, uint32_t color);
+
     void drawText(const std::string& text, int x, int y, SDL_Color color);
-    
-    // Utility
-    uint32_t createColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);
+
+    // Batch rendering of rectangles with a single color (uses GPU accelerated renderer)
+    void renderRects(const std::vector<SDL_Rect>& rects, SDL_Color color);
+    // Draws a viewport-aligned grid: cellSize/offsets are already zoom-scaled
+    // screen-space values, offsetX/Y being the screen position of world (0,0).
+    void renderGrid(double cellSize, double offsetX, double offsetY, SDL_Color color);
+    void renderRectOutline(SDL_Rect rect, SDL_Color color);
     bool isRunning() const { return running; }
     int getWidth() const { return this->width; }
     int getHeight() const {return this->height; }
